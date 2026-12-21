@@ -77,13 +77,12 @@
 
 <script src="/socket.io/socket.io.js"></script>
 <script>
-// TEXTES PROVISOIRES : à faire réviser par l'agent redacteur-pro avant la
-// première vraie séance (consignes aux enfants en anglais simple).
+// Textes affichés aux apprenants (anglais simple), révisés par l'agent redacteur-pro le 20/12/2026.
 const TEXTES = {
-  entrerCode: 'Type the code', entrer: 'Go!', choisirAvatar: 'Pick your animal',
-  attente: 'Get ready…', fin: 'Thanks for playing!', salleInconnue: 'Wrong code. Try again!',
-  avatarPris: 'Already taken. Pick another one!', repondu: 'Answer sent!', tropTard: 'Too late!',
-  bravo: 'Correct! +', dommage: 'Not this time', points: 'points',
+  entrerCode: 'Type the room code', entrer: 'Join', choisirAvatar: 'Pick your animal',
+  attente: 'Watch the shared screen', fin: 'Thanks for playing!', salleInconnue: 'Wrong code. Try again!',
+  avatarPris: 'Taken! Pick another one.', repondu: 'Answer locked in!', tropTard: 'Too late!',
+  bravo: 'Correct! +', dommage: 'Not this time', point: 'point', points: 'points',
 }
 const EMOJI = { renard:'🦊', castor:'🦫', huard:'🐦', orignal:'🫎', ours:'🐻', raton:'🦝', loup:'🐺', hibou:'🦉' }
 
@@ -99,7 +98,7 @@ socket.on('connect', () => { $('#temoin').classList.add('ok'); if (code) entrer(
 socket.on('disconnect', () => $('#temoin').classList.remove('ok'))
 
 function entrer (c) {
-  socket.emit('enfant:entrer', { code: c, pid: localStorage.getItem(pidKey(c.toUpperCase())) }, rep => {
+  socket.emit('apprenant:entrer', { code: c, pid: localStorage.getItem(pidKey(c.toUpperCase())) }, rep => {
     if (!rep || !rep.ok) { code = null; montrer('e-code'); $('#erreur').textContent = TEXTES.salleInconnue; return }
     code = c.toUpperCase(); avatars = rep.avatars
     history.replaceState(null, '', '#' + code)
@@ -110,7 +109,7 @@ $('#b-entrer').onclick = () => { const c = $('#code').value.trim(); if (c.length
 $('#code').addEventListener('keydown', e => { if (e.key === 'Enter') $('#b-entrer').click() })
 
 function choisirAvatar (a) {
-  socket.emit('enfant:avatar', { avatar: a, pid: localStorage.getItem(pidKey(code)) }, rep => {
+  socket.emit('apprenant:avatar', { avatar: a, pid: localStorage.getItem(pidKey(code)) }, rep => {
     if (!rep || !rep.ok) { if (rep && rep.erreur === 'avatar-pris') alerteDouce(TEXTES.avatarPris); return }
     localStorage.setItem(pidKey(code), rep.pid)
   })
@@ -118,7 +117,7 @@ function choisirAvatar (a) {
 function alerteDouce (t) { const h = $('#e-avatar h1'); h.textContent = t; setTimeout(() => { h.textContent = TEXTES.choisirAvatar }, 2000) }
 
 function repondre (qid, c) {
-  socket.emit('enfant:repondre', { qid, c }, rep => { if (rep && !rep.ok && rep.erreur === 'trop-tard') $('#message').textContent = TEXTES.tropTard })
+  socket.emit('apprenant:repondre', { qid, c }, rep => { if (rep && !rep.ok && rep.erreur === 'trop-tard') $('#message').textContent = TEXTES.tropTard })
 }
 
 function dessinerClassement (ol, e) {
@@ -136,7 +135,7 @@ socket.on('etat', e => {
   dernierEtat = e
   if (e.fini) { dessinerClassement($('#classement-fin'), e); montrer('e-fin'); localStorage.removeItem(pidKey(e.code)); return }
   $('#h-avatar').textContent = e.moi ? EMOJI[e.moi.avatar] : ''
-  $('#h-points').textContent = e.moi ? e.moi.points + ' ' + TEXTES.points : ''
+  $('#h-points').textContent = e.moi ? e.moi.points + ' ' + (e.moi.points === 1 ? TEXTES.point : TEXTES.points) : ''
 
   if (!e.moi) { // pas encore d'avatar
     const box = $('#avatars'); box.innerHTML = ''

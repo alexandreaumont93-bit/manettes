@@ -1,5 +1,5 @@
 'use strict'
-// Serveur des manettes : UN SEUL morceau. Il sert les pages (enfant, tuteur)
+// Serveur des manettes : UN SEUL morceau. Il sert les pages (apprenants, tuteur)
 // et relaie le jeu en direct par socket.io. Rien n'est écrit sur disque :
 // les salles vivent en mémoire et disparaissent à la fin (Loi 25 : aucun nom,
 // aucun compte, seulement un avatar choisi pour la partie).
@@ -68,8 +68,8 @@ function vueTuteur (salle) {
   }
 }
 
-// Ce que voit un enfant : jamais la bonne réponse avant la révélation.
-function vueEnfant (salle, pid) {
+// Ce que voit un apprenant : jamais la bonne réponse avant la révélation.
+function vueApprenant (salle, pid) {
   const q = salle.question
   const moi = salle.joueurs.get(pid)
   return {
@@ -90,9 +90,9 @@ function vueEnfant (salle, pid) {
 function diffuser (salle) {
   salle.vu = Date.now()
   io.to('t:' + salle.code).emit('etat', vueTuteur(salle))
-  for (const [pid, j] of salle.joueurs) for (const sid of j.sockets) io.to(sid).emit('etat', vueEnfant(salle, pid))
-  // enfants pas encore inscrits (choix d'avatar en cours)
-  io.to('e:' + salle.code).except([...salle.joueurs.values()].flatMap(j => [...j.sockets])).emit('etat', vueEnfant(salle, null))
+  for (const [pid, j] of salle.joueurs) for (const sid of j.sockets) io.to(sid).emit('etat', vueApprenant(salle, pid))
+  // apprenants pas encore inscrits (choix d'avatar en cours)
+  io.to('e:' + salle.code).except([...salle.joueurs.values()].flatMap(j => [...j.sockets])).emit('etat', vueApprenant(salle, null))
 }
 
 // Pointage provisoire (à remplacer quand on parlera du design) :
@@ -180,19 +180,19 @@ io.on('connection', socket => {
     ack?.({ ok: true })
   })
 
-  // ─ Enfant ─
-  socket.on('enfant:entrer', ({ code: c, pid: p } = {}, ack) => {
+  // ─ Apprenant ─
+  socket.on('apprenant:entrer', ({ code: c, pid: p } = {}, ack) => {
     const s = salles.get(String(c || '').toUpperCase().trim())
     if (!s) return ack?.({ ok: false, erreur: 'salle-inconnue' })
-    code = s.code; role = 'enfant'
+    code = s.code; role = 'apprenant'
     socket.join('e:' + code)
     if (p && s.joueurs.has(p)) { pid = p; s.joueurs.get(p).sockets.add(socket.id) } // retour après rechargement
     ack?.({ ok: true, avatars: AVATARS })
     diffuser(s)
   })
 
-  socket.on('enfant:avatar', ({ avatar, pid: p } = {}, ack) => {
-    const s = salle(); if (!s || role !== 'enfant') return ack?.({ ok: false })
+  socket.on('apprenant:avatar', ({ avatar, pid: p } = {}, ack) => {
+    const s = salle(); if (!s || role !== 'apprenant') return ack?.({ ok: false })
     if (!AVATARS.includes(avatar)) return ack?.({ ok: false, erreur: 'avatar' })
     if ([...s.joueurs.values()].some(j => j.avatar === avatar)) return ack?.({ ok: false, erreur: 'avatar-pris' })
     pid = (typeof p === 'string' && /^[a-f0-9]{32}$/.test(p) && !s.joueurs.has(p)) ? p : jeton()
@@ -201,7 +201,7 @@ io.on('connection', socket => {
     diffuser(s)
   })
 
-  socket.on('enfant:repondre', ({ qid, c } = {}, ack) => {
+  socket.on('apprenant:repondre', ({ qid, c } = {}, ack) => {
     const s = salle(); const q = s?.question
     if (!q || !pid || !s.joueurs.has(pid)) return ack?.({ ok: false })
     if (q.id !== qid || !q.ouvert || q.reponses.has(pid)) return ack?.({ ok: false, erreur: 'trop-tard' })
