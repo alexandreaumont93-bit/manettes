@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manettes : poste du tuteur</title>
+<style>
+  body { margin:0; font-family: system-ui, sans-serif; background:#111827; color:#e5e7eb; }
+  header { display:flex; gap:1rem; align-items:center; padding:.8rem 1rem; background:#0b1220; flex-wrap:wrap; }
+  #temoin { width:.8rem; height:.8rem; border-radius:50%; background:#d9534f; display:inline-block; }
+  #temoin.ok { background:#5cb85c; }
+  #code { font-size:2rem; letter-spacing:.3rem; font-weight:bold; color:#f2c14e; }
+  #lien { font-family: monospace; background:#1f2937; padding:.3rem .6rem; border-radius:.4rem; }
+  main { display:grid; grid-template-columns: 1fr 320px; gap:1rem; padding:1rem; }
+  section { background:#1f2937; border-radius:.8rem; padding:1rem; }
+  h2 { margin-top:0; font-size:1.1rem; color:#9ca3af; }
+  button { font: inherit; padding:.5rem 1rem; border-radius:.5rem; border:none; cursor:pointer; background:#374151; color:#e5e7eb; }
+  button.principal { background:#f2c14e; color:#111; }
+  input[type=text] { font: inherit; width:100%; padding:.4rem; border-radius:.4rem; border:1px solid #374151; background:#111827; color:#e5e7eb; box-sizing:border-box; }
+  .ligne-choix { display:flex; gap:.5rem; align-items:center; margin:.3rem 0; }
+  .barre { display:flex; gap:.5rem; flex-wrap:wrap; margin-top:.8rem; }
+  #reponses li, #joueurs li { font-size:1.2rem; margin:.2rem 0; }
+  .horsligne { opacity:.4; }
+  .juste { color:#5cb85c; } .faux { color:#d9534f; }
+</style>
+</head>
+<body>
+<header>
+  <span id="temoin" title="Connexion au serveur"></span>
+  <span>Salle : <span id="code">····</span></span>
+  <span id="lien"></span>
+  <button id="copier">Copier le lien</button>
+  <button id="nouvelle">Nouvelle salle</button>
+  <button id="terminer">Terminer la partie</button>
+</header>
+<main>
+  <section>
+    <h2>Question à envoyer (essai)</h2>
+    <input type="text" id="texte" value="Comment dit-on « snowman » ?">
+    <div id="lignes"></div>
+    <div class="barre">
+      <button class="principal" id="envoyer">Envoyer aux manettes</button>
+      <button id="fermer">Fermer les réponses</button>
+      <button id="reveler">Révéler</button>
+      <button id="effacer">Écran d'attente</button>
+    </div>
+    <h2 style="margin-top:1.2rem">Réponses reçues</h2>
+    <ul id="reponses"></ul>
+  </section>
+  <section>
+    <h2>Joueurs</h2>
+    <ol id="joueurs"></ol>
+  </section>
+</main>
+<script src="/manettes-hote.js"></script>
+<script>
+const EMOJI = { renard:'🦊', castor:'🦫', huard:'🐦', orignal:'🫎', ours:'🐻', raton:'🦝', loup:'🐺', hibou:'🦉' }
+const $ = s => document.querySelector(s)
+const CHOIX_DEFAUT = ['un bonhomme de neige', 'une boule de neige', 'un flocon', 'une mitaine']
+$('#lignes').innerHTML = CHOIX_DEFAUT.map((c, i) =>
+  `<div class="ligne-choix"><input type="radio" name="bonne" value="${i}" ${i === 0 ? 'checked' : ''} title="Bonne réponse"><input type="text" class="choix" value="${c}"></div>`).join('')
+
+;(async () => {
+  const m = await Manettes.connecter()
+  m.surConnexion(ok => $('#temoin').classList.toggle('ok', ok))
+  const afficherSalle = s => { $('#code').textContent = s.code; $('#lien').textContent = s.lien }
+  afficherSalle(await m.ouvrir())
+
+  $('#copier').onclick = () => navigator.clipboard.writeText(m.lien())
+  $('#nouvelle').onclick = async () => afficherSalle(await m.ouvrir({ nouvelle: true }))
+  $('#terminer').onclick = async () => { await m.terminer(); $('#code').textContent = '····'; $('#lien').textContent = '' }
+  $('#envoyer').onclick = () => {
+    const choix = [...document.querySelectorAll('.choix')].map(i => i.value.trim()).filter(Boolean)
+    const bonne = +document.querySelector('input[name=bonne]:checked').value
+    m.question({ texte: $('#texte').value, choix, bonne })
+  }
+  $('#fermer').onclick = () => m.fermer()
+  $('#reveler').onclick = () => m.reveler()
+  $('#effacer').onclick = () => m.effacer()
+
+  m.surEtat(e => {
+    $('#joueurs').innerHTML = e.joueurs.map(j =>
+      `<li class="${j.enLigne ? '' : 'horsligne'}">${EMOJI[j.avatar]} ${j.points}</li>`).join('') || '<li>Personne encore</li>'
+    const q = e.question
+    $('#reponses').innerHTML = !q ? '' : q.reponses.map(r => {
+      const cl = q.revele ? (r.c === q.bonne ? 'juste' : 'faux') : ''
+      return `<li class="${cl}">${EMOJI[r.avatar]} ${q.choix[r.c]} <small>(${(r.ms / 1000).toFixed(1)} s${r.gain != null ? ', +' + r.gain : ''})</small></li>`
+    }).join('') + `<li><small>${q.reponses.length} / ${e.joueurs.length} · ${q.revele ? 'révélée' : q.ouvert ? 'ouverte' : 'fermée'}</small></li>`
+  })
+})().catch(err => { document.body.insertAdjacentHTML('afterbegin', `<p style="background:#d9534f;padding:1rem;margin:0">${err.message}</p>`) })
+</script>
+</body>
+</html>

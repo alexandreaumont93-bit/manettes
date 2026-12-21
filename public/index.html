@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Game</title>
+<style>
+  :root { --fond:#0f1a2e; --carte:#1d3557; --texte:#f3ecd9; --or:#f2c14e; --vert:#5cb85c; --rouge:#d9534f; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; font-family: system-ui, sans-serif; background:var(--fond); color:var(--texte); display:flex; flex-direction:column; }
+  header { display:flex; justify-content:space-between; align-items:center; padding:.6rem 1rem; background:#0a1220; font-size:1.1rem; }
+  #temoin { width:.8rem; height:.8rem; border-radius:50%; background:var(--rouge); display:inline-block; margin-right:.4rem; }
+  #temoin.ok { background:var(--vert); }
+  main { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:1rem; gap:1rem; text-align:center; }
+  .ecran { display:none; width:100%; max-width:720px; flex-direction:column; align-items:center; gap:1rem; }
+  .ecran.actif { display:flex; }
+  h1 { font-size:1.8rem; margin:0; }
+  input { font-size:2rem; text-align:center; letter-spacing:.4rem; width:10rem; padding:.4rem; border-radius:.6rem; border:none; text-transform:uppercase; }
+  button { font: inherit; cursor:pointer; border:none; border-radius:.8rem; }
+  .gros { font-size:1.4rem; padding:.7rem 1.6rem; background:var(--or); color:#222; }
+  #avatars { display:grid; grid-template-columns:repeat(4, 1fr); gap:.8rem; }
+  #avatars button { font-size:3rem; padding:.6rem; background:var(--carte); }
+  #avatars button:disabled { opacity:.25; cursor:default; }
+  #q-texte { font-size:1.7rem; }
+  #q-image { max-width:100%; max-height:40vh; border-radius:.8rem; display:none; }
+  #choix { display:grid; grid-template-columns:1fr 1fr; gap:.8rem; width:100%; }
+  #choix button { font-size:1.5rem; padding:1.2rem .6rem; background:var(--carte); color:var(--texte); border:3px solid transparent; }
+  #choix button.moi { border-color:var(--or); }
+  #choix button.bonne { background:var(--vert); }
+  #choix button.mauvaise { background:var(--rouge); }
+  #choix button:disabled { cursor:default; }
+  #message { font-size:1.3rem; min-height:1.6rem; }
+  #classement { list-style:none; padding:0; margin:0; width:100%; max-width:360px; }
+  #classement li { display:flex; justify-content:space-between; font-size:1.4rem; padding:.3rem .8rem; border-radius:.5rem; }
+  #classement li.moi { background:var(--carte); }
+  #classement li.horsligne { opacity:.4; }
+  .grand-avatar { font-size:5rem; }
+  #erreur { color:var(--rouge); min-height:1.4rem; }
+</style>
+</head>
+<body>
+<header>
+  <span><span id="temoin"></span><span id="h-avatar"></span></span>
+  <span id="h-points"></span>
+</header>
+<main>
+  <section class="ecran" id="e-code">
+    <h1 data-t="entrerCode"></h1>
+    <input id="code" maxlength="4" autocomplete="off" spellcheck="false">
+    <button class="gros" id="b-entrer" data-t="entrer"></button>
+    <div id="erreur"></div>
+  </section>
+
+  <section class="ecran" id="e-avatar">
+    <h1 data-t="choisirAvatar"></h1>
+    <div id="avatars"></div>
+  </section>
+
+  <section class="ecran" id="e-attente">
+    <div class="grand-avatar" id="a-avatar"></div>
+    <h1 data-t="attente"></h1>
+    <ol id="classement"></ol>
+  </section>
+
+  <section class="ecran" id="e-question">
+    <div id="q-texte"></div>
+    <img id="q-image" alt="">
+    <div id="choix"></div>
+    <div id="message"></div>
+  </section>
+
+  <section class="ecran" id="e-fin">
+    <h1 data-t="fin"></h1>
+    <ol id="classement-fin"></ol>
+  </section>
+</main>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+// TEXTES PROVISOIRES : à faire réviser par l'agent redacteur-pro avant la
+// première vraie séance (consignes aux enfants en anglais simple).
+const TEXTES = {
+  entrerCode: 'Type the code', entrer: 'Go!', choisirAvatar: 'Pick your animal',
+  attente: 'Get ready…', fin: 'Thanks for playing!', salleInconnue: 'Wrong code. Try again!',
+  avatarPris: 'Already taken. Pick another one!', repondu: 'Answer sent!', tropTard: 'Too late!',
+  bravo: 'Correct! +', dommage: 'Not this time', points: 'points',
+}
+const EMOJI = { renard:'🦊', castor:'🦫', huard:'🐦', orignal:'🫎', ours:'🐻', raton:'🦝', loup:'🐺', hibou:'🦉' }
+
+document.querySelectorAll('[data-t]').forEach(el => { el.textContent = TEXTES[el.dataset.t] })
+const $ = s => document.querySelector(s)
+const socket = io({ transports: ['websocket', 'polling'] })
+let code = null, avatars = [], dernierEtat = null
+
+const pidKey = c => 'manettes-pid:' + c
+const montrer = id => document.querySelectorAll('.ecran').forEach(e => e.classList.toggle('actif', e.id === id))
+
+socket.on('connect', () => { $('#temoin').classList.add('ok'); if (code) entrer(code) })
+socket.on('disconnect', () => $('#temoin').classList.remove('ok'))
+
+function entrer (c) {
+  socket.emit('enfant:entrer', { code: c, pid: localStorage.getItem(pidKey(c.toUpperCase())) }, rep => {
+    if (!rep || !rep.ok) { code = null; montrer('e-code'); $('#erreur').textContent = TEXTES.salleInconnue; return }
+    code = c.toUpperCase(); avatars = rep.avatars
+    history.replaceState(null, '', '#' + code)
+  })
+}
+
+$('#b-entrer').onclick = () => { const c = $('#code').value.trim(); if (c.length === 4) entrer(c) }
+$('#code').addEventListener('keydown', e => { if (e.key === 'Enter') $('#b-entrer').click() })
+
+function choisirAvatar (a) {
+  socket.emit('enfant:avatar', { avatar: a, pid: localStorage.getItem(pidKey(code)) }, rep => {
+    if (!rep || !rep.ok) { if (rep && rep.erreur === 'avatar-pris') alerteDouce(TEXTES.avatarPris); return }
+    localStorage.setItem(pidKey(code), rep.pid)
+  })
+}
+function alerteDouce (t) { const h = $('#e-avatar h1'); h.textContent = t; setTimeout(() => { h.textContent = TEXTES.choisirAvatar }, 2000) }
+
+function repondre (qid, c) {
+  socket.emit('enfant:repondre', { qid, c }, rep => { if (rep && !rep.ok && rep.erreur === 'trop-tard') $('#message').textContent = TEXTES.tropTard })
+}
+
+function dessinerClassement (ol, e) {
+  ol.innerHTML = ''
+  for (const j of e.joueurs) {
+    const li = document.createElement('li')
+    if (e.moi && j.avatar === e.moi.avatar) li.className = 'moi'
+    if (!j.enLigne) li.classList.add('horsligne')
+    li.innerHTML = `<span>${EMOJI[j.avatar] || '?'}</span><b>${j.points}</b>`
+    ol.appendChild(li)
+  }
+}
+
+socket.on('etat', e => {
+  dernierEtat = e
+  if (e.fini) { dessinerClassement($('#classement-fin'), e); montrer('e-fin'); localStorage.removeItem(pidKey(e.code)); return }
+  $('#h-avatar').textContent = e.moi ? EMOJI[e.moi.avatar] : ''
+  $('#h-points').textContent = e.moi ? e.moi.points + ' ' + TEXTES.points : ''
+
+  if (!e.moi) { // pas encore d'avatar
+    const box = $('#avatars'); box.innerHTML = ''
+    for (const a of avatars) {
+      const b = document.createElement('button'); b.textContent = EMOJI[a]; b.title = a
+      b.disabled = e.pris.includes(a); b.onclick = () => choisirAvatar(a); box.appendChild(b)
+    }
+    return montrer('e-avatar')
+  }
+  const q = e.question
+  if (!q) { $('#a-avatar').textContent = EMOJI[e.moi.avatar]; dessinerClassement($('#classement'), e); return montrer('e-attente') }
+
+  $('#q-texte').textContent = q.texte
+  const img = $('#q-image'); if (q.image) { img.src = q.image; img.style.display = 'block' } else img.style.display = 'none'
+  const box = $('#choix'); box.innerHTML = ''
+  q.choix.forEach((txt, i) => {
+    const b = document.createElement('button'); b.textContent = txt
+    b.disabled = !q.ouvert || q.maReponse !== null
+    if (q.maReponse === i) b.classList.add('moi')
+    if (q.revele) { if (i === q.revele.bonne) b.classList.add('bonne'); else if (q.maReponse === i) b.classList.add('mauvaise') }
+    b.onclick = () => repondre(q.id, i)
+    box.appendChild(b)
+  })
+  $('#message').textContent = q.revele
+    ? (q.revele.monGain > 0 ? TEXTES.bravo + q.revele.monGain : TEXTES.dommage)
+    : (q.maReponse !== null ? TEXTES.repondu : '')
+  montrer('e-question')
+})
+
+const depart = location.hash.slice(1).trim()
+if (depart.length === 4) { code = depart.toUpperCase(); $('#code').value = code; if (socket.connected) entrer(code) }
+montrer('e-code')
+</script>
+</body>
+</html>
